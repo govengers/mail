@@ -19,6 +19,7 @@ type Attachment struct {
 	Filename    string `json:"filename"`
 	Content     []byte `json:"content"`
 	ContentType string `json:"content_type,omitempty"`
+	ContentID   string `json:"content_id,omitempty"` // an inline attachment, shown by cid: in the HTML
 }
 
 // Sent is the response body of a successful POST /emails.

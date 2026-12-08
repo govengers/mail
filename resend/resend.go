@@ -105,6 +105,7 @@ func email(message *mail.Message) *resendapi.Email {
 	for _, attachment := range message.Attachments {
 		payload.Attachments = append(payload.Attachments, resendapi.Attachment{
 			Filename: attachment.Filename, Content: attachment.Content, ContentType: attachment.ContentType,
+			ContentID: attachment.ContentID,
 		})
 	}
 	return payload

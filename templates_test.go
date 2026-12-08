@@ -85,6 +85,22 @@ func TestRenderRefusesUnsafeLinks(t *testing.T) {
 	require.NoError(t, err)
 }
 
+func TestRenderAcceptsACidLinkToAnInlineAttachment(t *testing.T) {
+	templates, err := mail.NewTemplates(&mail.TemplatesOptions{FS: fstest.MapFS{
+		"logo.en.html":  file(`<img src="cid:logo" alt="Tasks">`),
+		"logo.en.txt":   file(`{{define "subject"}}S{{end}}body`),
+		"empty.en.html": file(`<img src="cid:" alt="Tasks">`),
+		"empty.en.txt":  file(`{{define "subject"}}S{{end}}body`),
+	}, DefaultLocale: "en"})
+	require.NoError(t, err)
+
+	message, err := templates.Render("logo", "en", nil)
+	require.NoError(t, err)
+	require.Contains(t, message.HTML, `src="cid:logo"`)
+	_, err = templates.Render("empty", "en", nil)
+	require.ErrorIs(t, err, mail.ErrUnsafeLink, "a cid URL without an ID")
+}
+
 func TestRenderFailsForAnUnknownTemplateAndMissingData(t *testing.T) {
 	templates := newTestdataTemplates(t)
 

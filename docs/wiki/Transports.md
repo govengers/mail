@@ -2,6 +2,8 @@
 
 Every transport implements `mail.Transport` (`Send(ctx, *mail.Message) error`), is safe for concurrent use and never changes the message. Use them behind a `mail.Mailer`, which validates first.
 
+An attachment with a `ContentID` is inline, shown by `<img src="cid:<ContentID>">` in the HTML: smtp writes it into `multipart/related` around the text and HTML (and that into `multipart/mixed` when there are regular attachments too) with `Content-ID` and `Content-Disposition: inline`; resend sends it as `content_id`. Clients show it without loading remote content, unlike a hosted image, and unlike a `data:` URI, which Gmail and Outlook drop.
+
 ## smtp
 
 ```go
@@ -36,7 +38,7 @@ transport, err := resend.New(&resend.Options{APIKey: key}) // BaseURL for tests,
 transport, err := logmailer.New(&logmailer.Options{Writer: os.Stderr})
 ```
 
-Writes headers, attachments (name, type, size), the text part and the HTML per mail. For local runs and demos; it sends nothing.
+Writes headers, attachments (name, type, size, `inline cid:<id>` for an inline one), the text part and the HTML per mail. For local runs and demos; it sends nothing.
 
 ## Tracing and metrics
 

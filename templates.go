@@ -18,7 +18,7 @@ var (
 	// ErrTemplateNotFound is returned by Render for a name without templates.
 	ErrTemplateNotFound = errors.New("mail: template not found")
 	// ErrUnsafeLink is returned by Render when the HTML holds a link that is not an absolute
-	// http, https or mailto URL: a relative link, javascript:, or an empty value. The error names
+	// http, https, mailto or cid URL: a relative link, javascript:, or an empty value. The error names
 	// the template and the link's position, never the link: it can carry a bearer token, and the
 	// error text ends up in logs and in a job's last error.
 	ErrUnsafeLink = errors.New("mail: unsafe link")
@@ -227,7 +227,7 @@ func (t *Templates) Has(name string) bool {
 // to the default (de-AT, de, en), and returns a Message with Subject, HTML and Text set; the
 // caller adds the recipients. The subject is one line with whitespace collapsed, the text part is
 // trimmed. It fails with ErrTemplateNotFound for an unknown name, with ErrUnsafeLink for a link in
-// the HTML that is not absolute http, https or mailto, and with the template's error for data
+// the HTML that is not absolute http, https, mailto or cid, and with the template's error for data
 // that does not fit (a missing map key is an error). The error never quotes the data: it names the
 // template position and the failing action, and drops text/template's reason except for a missing
 // key.
@@ -257,7 +257,7 @@ func (v *variant) render(data any) (*Message, error) {
 	}
 	for index, link := range htmlscan.Links(html.String()) {
 		if !safeLink(link) {
-			return nil, fmt.Errorf("%w: link %d in %s is not an absolute http, https or mailto URL", ErrUnsafeLink, index+1, v.html.Name())
+			return nil, fmt.Errorf("%w: link %d in %s is not an absolute http, https, mailto or cid URL", ErrUnsafeLink, index+1, v.html.Name())
 		}
 	}
 	return &Message{
@@ -292,7 +292,8 @@ func withoutData(err error) error {
 	return errors.New(message[:end+1] + ": reason not shown, it can quote the data")
 }
 
-// safeLink reports whether link is an absolute http or https URL with a host, or a mailto URL.
+// safeLink reports whether link is an absolute http or https URL with a host, a mailto URL, or a
+// cid URL that shows an inline attachment of the same message.
 func safeLink(link string) bool {
 	parsed, err := url.Parse(strings.TrimSpace(link))
 	if err != nil {
@@ -301,7 +302,7 @@ func safeLink(link string) bool {
 	switch strings.ToLower(parsed.Scheme) {
 	case "http", "https":
 		return parsed.Host != ""
-	case "mailto":
+	case "mailto", "cid":
 		return parsed.Opaque != ""
 	default:
 		return false

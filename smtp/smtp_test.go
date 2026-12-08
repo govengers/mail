@@ -79,6 +79,42 @@ func TestSendWithSTARTTLSAndAuthDeliversEveryPart(t *testing.T) {
 	}
 }
 
+func TestSendNestsInlineAttachmentsInARelatedPart(t *testing.T) {
+	server := mailtest.NewSMTPServer(t, nil)
+	transport := newTransport(t, &smtp.Options{Host: server.Host(), Port: server.Port(), Security: smtp.SecurityNone})
+	logo := mail.Attachment{Filename: "logo.png", ContentType: "image/png", Content: []byte{0x89, 'P', 'N', 'G'}, ContentID: "logo"}
+	report := mail.Attachment{Filename: "report.pdf", ContentType: "application/pdf", Content: []byte("%PDF")}
+
+	for name, testCase := range map[string]struct {
+		attachments []mail.Attachment
+		structure   []string
+	}{
+		"inline only":        {[]mail.Attachment{logo}, []string{"multipart/related", "multipart/alternative"}},
+		"inline and regular": {[]mail.Attachment{report, logo}, []string{"multipart/mixed", "multipart/related", "multipart/alternative"}},
+	} {
+		message := &mail.Message{
+			From: "a@example.com", To: []string{"b@example.com"}, Subject: name, Text: "x\n", HTML: `<img src="cid:logo">` + "\n",
+			Attachments: testCase.attachments,
+		}
+		require.NoError(t, transport.Send(t.Context(), message), name)
+
+		received := server.Messages()
+		data := string(received[len(received)-1].Data)
+		position := 0
+		for _, mediaType := range testCase.structure { // each level is the first part of the one before
+			found := strings.Index(data[position:], "Content-Type: "+mediaType)
+			require.GreaterOrEqual(t, found, 0, "%s: %s after %s", name, mediaType, testCase.structure)
+			position += found
+		}
+		require.Contains(t, data, `type="multipart/alternative"`, name)
+		require.Contains(t, data, "Content-Id: <logo>", name)
+		require.Contains(t, data, "Content-Disposition: inline; filename=logo.png", name)
+		parsed := received[len(received)-1].Message
+		require.Equal(t, message.HTML, parsed.HTML, name)
+		require.ElementsMatch(t, message.Attachments, parsed.Attachments, name)
+	}
+}
+
 func TestSendWithImplicitTLS(t *testing.T) {
 	serverTLS, clientTLS := mailtest.TLSConfigs(t)
 	server := mailtest.NewSMTPServer(t, &mailtest.SMTPServerOptions{TLSConfig: serverTLS, ImplicitTLS: true, Username: "u", Password: "p"})

@@ -141,6 +141,7 @@ func messageOf(email *resendapi.Email) *mail.Message {
 	for _, attachment := range email.Attachments {
 		message.Attachments = append(message.Attachments, mail.Attachment{
 			Filename: attachment.Filename, ContentType: attachment.ContentType, Content: attachment.Content,
+			ContentID: attachment.ContentID,
 		})
 	}
 	return message

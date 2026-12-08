@@ -24,7 +24,8 @@ import (
 const maximumLineLength = 78
 
 // compose writes message as an RFC 5322 message with CRLF line endings: multipart/alternative
-// for text and HTML, inside multipart/mixed with the attachments.
+// for text and HTML, inside multipart/related with the inline attachments, inside multipart/mixed
+// with the regular attachments.
 func compose(message *mail.Message, now time.Time) ([]byte, error) {
 	from, err := netmail.ParseAddress(message.From)
 	if err != nil {
@@ -105,34 +106,60 @@ type entity struct {
 	body   []byte
 }
 
+// writeBody writes the alternatives, inside multipart/related with the inline attachments, inside
+// multipart/mixed with the regular attachments; a level without attachments is left out.
 func writeBody(buffer *bytes.Buffer, message *mail.Message) error {
-	alternatives, err := alternativesEntity(message)
+	content, err := alternativesEntity(message)
 	if err != nil {
 		return err
 	}
-	if len(message.Attachments) == 0 {
-		writeEntity(buffer, alternatives)
-		return nil
-	}
-	var body bytes.Buffer
-	mixed := multipart.NewWriter(&body)
-	part, err := mixed.CreatePart(alternatives.header)
-	if err != nil {
-		return err
-	}
-	if _, err := part.Write(alternatives.body); err != nil {
-		return err
-	}
+	var inline, regular []*mail.Attachment
 	for index := range message.Attachments {
-		if err := writeAttachment(mixed, &message.Attachments[index]); err != nil {
+		if attachment := &message.Attachments[index]; attachment.ContentID != "" {
+			inline = append(inline, attachment)
+		} else {
+			regular = append(regular, attachment)
+		}
+	}
+	if len(inline) > 0 {
+		rootType, _, _ := strings.Cut(content.header.Get("Content-Type"), ";") // RFC 2387's type parameter
+		if content, err = multipartEntity("multipart/related", map[string]string{"type": rootType}, content, inline); err != nil {
 			return err
 		}
 	}
-	if err := mixed.Close(); err != nil {
-		return err
+	if len(regular) > 0 {
+		if content, err = multipartEntity("multipart/mixed", nil, content, regular); err != nil {
+			return err
+		}
 	}
-	writeEntity(buffer, &entity{header: multipartHeader("multipart/mixed", mixed.Boundary()), body: body.Bytes()})
+	writeEntity(buffer, content)
 	return nil
+}
+
+// multipartEntity is a multipart entity of mediaType: first, then the attachments.
+func multipartEntity(mediaType string, parameters map[string]string, first *entity, attachments []*mail.Attachment) (*entity, error) {
+	var body bytes.Buffer
+	writer := multipart.NewWriter(&body)
+	part, err := writer.CreatePart(first.header)
+	if err != nil {
+		return nil, err
+	}
+	if _, err := part.Write(first.body); err != nil {
+		return nil, err
+	}
+	for _, attachment := range attachments {
+		if err := writeAttachment(writer, attachment); err != nil {
+			return nil, err
+		}
+	}
+	if err := writer.Close(); err != nil {
+		return nil, err
+	}
+	header := map[string]string{"boundary": writer.Boundary()}
+	for name, value := range parameters {
+		header[name] = value
+	}
+	return &entity{header: textproto.MIMEHeader{"Content-Type": {mime.FormatMediaType(mediaType, header)}}, body: body.Bytes()}, nil
 }
 
 // writeEntity writes the entity as the rest of the message: its header fields, a blank line, its body.
@@ -172,11 +199,8 @@ func alternativesEntity(message *mail.Message) (*entity, error) {
 	if err := alternative.Close(); err != nil {
 		return nil, err
 	}
-	return &entity{header: multipartHeader("multipart/alternative", alternative.Boundary()), body: body.Bytes()}, nil
-}
-
-func multipartHeader(mediaType, boundary string) textproto.MIMEHeader {
-	return textproto.MIMEHeader{"Content-Type": {mime.FormatMediaType(mediaType, map[string]string{"boundary": boundary})}}
+	header := textproto.MIMEHeader{"Content-Type": {mime.FormatMediaType("multipart/alternative", map[string]string{"boundary": alternative.Boundary()})}}
+	return &entity{header: header, body: body.Bytes()}, nil
 }
 
 func textEntity(mediaType, text string) (*entity, error) {
@@ -201,16 +225,22 @@ func writeQuotedPrintable(writer io.Writer, content string) error {
 	return encoder.Close()
 }
 
-func writeAttachment(mixed *multipart.Writer, attachment *mail.Attachment) error {
+// writeAttachment writes the attachment as a base64 part: inline with its Content-ID, or as a file.
+func writeAttachment(writer *multipart.Writer, attachment *mail.Attachment) error {
 	contentType := attachment.ContentType
 	if contentType == "" {
 		contentType = "application/octet-stream"
 	}
-	part, err := mixed.CreatePart(textproto.MIMEHeader{
+	header := textproto.MIMEHeader{
 		"Content-Type":              {contentType},
 		"Content-Transfer-Encoding": {"base64"},
 		"Content-Disposition":       {mime.FormatMediaType("attachment", map[string]string{"filename": attachment.Filename})},
-	})
+	}
+	if attachment.ContentID != "" { // the characters need no quoting (Attachment.validate)
+		header.Set("Content-ID", "<"+attachment.ContentID+">")
+		header.Set("Content-Disposition", mime.FormatMediaType("inline", map[string]string{"filename": attachment.Filename}))
+	}
+	part, err := writer.CreatePart(header)
 	if err != nil {
 		return err
 	}
