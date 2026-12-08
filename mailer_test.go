@@ -147,6 +147,15 @@ func TestValidate(t *testing.T) {
 		"attachment media type": func(message *mail.Message) {
 			message.Attachments = []mail.Attachment{{Filename: "a", ContentType: "text/"}}
 		},
+		"content ID with a bracket": func(message *mail.Message) {
+			message.Attachments = []mail.Attachment{{Filename: "a.png", ContentID: "logo>"}}
+		},
+		"content ID with a space": func(message *mail.Message) {
+			message.Attachments = []mail.Attachment{{Filename: "a.png", ContentID: "my logo"}}
+		},
+		"content ID used twice": func(message *mail.Message) {
+			message.Attachments = []mail.Attachment{{Filename: "a.png", ContentID: "logo"}, {Filename: "b.png", ContentID: "logo"}}
+		},
 		"attachment media type line break": func(message *mail.Message) {
 			message.Attachments = []mail.Attachment{{Filename: "a", ContentType: "text/plain;\r\n\r\nfoo=bar"}}
 		},
@@ -174,7 +183,11 @@ func TestValidate(t *testing.T) {
 	message.ReplyTo = "help@example.com"
 	message.HTML, message.Text = "<p>x</p>", ""
 	message.Headers = map[string]string{"List-Unsubscribe": "<https://example.com/u>"}
-	message.Attachments = []mail.Attachment{{Filename: "report.pdf", ContentType: "application/pdf", Content: []byte("%PDF")}}
+	message.Attachments = []mail.Attachment{
+		{Filename: "report.pdf", ContentType: "application/pdf", Content: []byte("%PDF")},
+		{Filename: "logo.png", ContentType: "image/png", Content: []byte("PNG"), ContentID: "logo.v2-a_b+c@example.com"},
+		{Filename: "icon.png", ContentType: "image/png", Content: []byte("PNG"), ContentID: "icon"},
+	}
 	message.IdempotencyKey = strings.Repeat("k", 256)
 	require.NoError(t, message.Validate())
 

@@ -52,7 +52,11 @@ func (t *Transport) Send(_ context.Context, message *mail.Message) error {
 		fmt.Fprintf(&text, "%s: %s\n", name, message.Headers[name])
 	}
 	for _, attachment := range message.Attachments {
-		fmt.Fprintf(&text, "Attachment: %s (%s, %d bytes)\n", attachment.Filename, attachment.ContentType, len(attachment.Content))
+		inline := ""
+		if attachment.ContentID != "" {
+			inline = ", inline cid:" + attachment.ContentID
+		}
+		fmt.Fprintf(&text, "Attachment: %s (%s, %d bytes%s)\n", attachment.Filename, attachment.ContentType, len(attachment.Content), inline)
 	}
 	if message.Text != "" {
 		fmt.Fprintf(&text, "--- text\n%s\n", strings.TrimRight(message.Text, "\n"))

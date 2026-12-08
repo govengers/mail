@@ -43,11 +43,14 @@ type Message struct {
 	IdempotencyKey string `json:"idempotency_key,omitempty"`
 }
 
-// Attachment is a file sent with a Message.
+// Attachment is a file sent with a Message. An attachment with a ContentID is inline: the HTML part
+// shows it with <img src="cid:ContentID">, so a logo needs no remote content, and mail clients do not
+// list it as a file. Without a ContentID it is a regular attachment.
 type Attachment struct {
 	Filename    string `json:"filename"`               // a file name without a path
 	ContentType string `json:"content_type,omitempty"` // empty means application/octet-stream
 	Content     []byte `json:"content"`
+	ContentID   string `json:"content_id,omitempty"` // letters, digits and ".-_@+", unique in the message
 }
 
 // reservedHeaders are the fields the transports write from the Message's own fields.
@@ -77,10 +80,19 @@ func (m *Message) Validate() error {
 			return invalid(err)
 		}
 	}
+	contentIDs := map[string]bool{}
 	for index := range m.Attachments {
-		if err := m.Attachments[index].validate(); err != nil {
+		attachment := &m.Attachments[index]
+		if err := attachment.validate(); err != nil {
 			return invalid(fmt.Errorf("attachment %d: %w", index, err))
 		}
+		if attachment.ContentID == "" {
+			continue
+		}
+		if contentIDs[attachment.ContentID] {
+			return invalid(fmt.Errorf("attachment %d: content ID %q is used twice", index, attachment.ContentID))
+		}
+		contentIDs[attachment.ContentID] = true
 	}
 	return nil
 }
@@ -141,6 +153,9 @@ func (a *Attachment) validate() error {
 	if a.Filename == "" || strings.ContainsAny(a.Filename, "/\\\r\n\x00") {
 		return fmt.Errorf("file name %q is empty or contains a path or a line break", a.Filename)
 	}
+	if strings.TrimLeft(a.ContentID, contentIDCharacters) != "" {
+		return fmt.Errorf("content ID %q holds a character other than letters, digits and %q", a.ContentID, contentIDSymbols)
+	}
 	if a.ContentType == "" {
 		return nil
 	}
@@ -152,6 +167,12 @@ func (a *Attachment) validate() error {
 	}
 	return nil
 }
+
+// contentIDSymbols are the characters besides ASCII letters and digits a ContentID may hold: they
+// need no quoting in a Content-ID header nor escaping in a cid: URL (RFC 2392).
+const contentIDSymbols = ".-_@+"
+
+const contentIDCharacters = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789" + contentIDSymbols
 
 func invalid(err error) error {
 	return fmt.Errorf("%w: %w: %w", ErrPermanent, ErrInvalidMessage, err)

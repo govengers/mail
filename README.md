@@ -55,7 +55,9 @@ if errors.Is(err, mail.ErrPermanent) {
 }
 ```
 
-`Mailer.Send` copies the message, fills in the default `From`, validates it (addresses, one-line subject, no header injection, safe attachment names) and hands it to the transport. Errors that match `mail.ErrPermanent` cannot succeed on a retry: an invalid message (`mail.ErrInvalidMessage`), an SMTP 5xx reply to MAIL, RCPT or DATA, a Resend 4xx other than 401, 403, 404, 408, 429 and a concurrent-key 409. A misconfigured transport (refused greeting, STARTTLS or AUTH, a wrong API key) is temporary, so queued mails go out once it is fixed. Everything else may be temporary.
+An attachment with a `ContentID` is inline: the HTML shows it with `<img src="cid:logo">`, so a logo needs no remote content and clients do not list it as a file (smtp: `multipart/related`; resend: `content_id`).
+
+`Mailer.Send` copies the message, fills in the default `From`, validates it (addresses, one-line subject, no header injection, safe attachment names, unique content IDs) and hands it to the transport. Errors that match `mail.ErrPermanent` cannot succeed on a retry: an invalid message (`mail.ErrInvalidMessage`), an SMTP 5xx reply to MAIL, RCPT or DATA, a Resend 4xx other than 401, 403, 404, 408, 429 and a concurrent-key 409. A misconfigured transport (refused greeting, STARTTLS or AUTH, a wrong API key) is temporary, so queued mails go out once it is fixed. Everything else may be temporary.
 
 ## Templates
 
@@ -87,7 +89,7 @@ message, err := templates.Render("welcome", user.Locale, data) // de-AT, then de
 message.To = []string{user.Email}
 ```
 
-HTML renders with `html/template` (data is escaped; Outlook's conditional comments survive), the text part with `text/template`. Every `href`, `src`, `background`, `action`, `formaction`, `poster` and `srcset` URL in the rendered HTML must be an absolute `http`, `https` or `mailto` URL, or `Render` fails with `mail.ErrUnsafeLink`. A missing map key is an error, not `<no value>`.
+HTML renders with `html/template` (data is escaped; Outlook's conditional comments survive), the text part with `text/template`. Every `href`, `src`, `background`, `action`, `formaction`, `poster` and `srcset` URL in the rendered HTML must be an absolute `http`, `https` or `mailto` URL, or a `cid` URL of an inline attachment, or `Render` fails with `mail.ErrUnsafeLink`. A missing map key is an error, not `<no value>`.
 
 ## Mail from a job
 

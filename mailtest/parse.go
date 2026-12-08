@@ -10,6 +10,7 @@ import (
 	"mime/multipart"
 	"mime/quotedprintable"
 	netmail "net/mail"
+	"net/textproto"
 	"strings"
 
 	"github.com/govengers/mail"
@@ -58,7 +59,7 @@ func Parse(data []byte) (*mail.Message, error) {
 			message.Headers[name], _ = decoder.DecodeHeader(values[0])
 		}
 	}
-	if err := readEntity(message, raw.Header.Get("Content-Type"), raw.Header.Get("Content-Transfer-Encoding"), "", raw.Body); err != nil {
+	if err := readEntity(message, textproto.MIMEHeader(raw.Header), raw.Body); err != nil {
 		return nil, err
 	}
 	return message, nil
@@ -83,8 +84,9 @@ func display(address *netmail.Address) string {
 }
 
 // readEntity reads one MIME entity into message: a multipart one part by part, a leaf as the
-// text part, the HTML part or an attachment.
-func readEntity(message *mail.Message, contentType, encoding, disposition string, body io.Reader) error {
+// text part, the HTML part or an attachment, inline when it has a Content-ID.
+func readEntity(message *mail.Message, header textproto.MIMEHeader, body io.Reader) error {
+	contentType := header.Get("Content-Type")
 	mediaType, parameters, err := mime.ParseMediaType(contentType)
 	if err != nil {
 		return fmt.Errorf("mailtest: parse the content type %q: %w", contentType, err)
@@ -92,13 +94,15 @@ func readEntity(message *mail.Message, contentType, encoding, disposition string
 	if strings.HasPrefix(mediaType, "multipart/") {
 		return readMultipart(message, multipart.NewReader(body, parameters["boundary"]))
 	}
-	content, err := io.ReadAll(decoded(body, encoding))
+	content, err := io.ReadAll(decoded(body, header.Get("Content-Transfer-Encoding")))
 	if err != nil {
 		return fmt.Errorf("mailtest: read a %s part: %w", mediaType, err)
 	}
-	if kind, dispositionParameters, err := mime.ParseMediaType(disposition); err == nil && kind == "attachment" {
+	kind, dispositionParameters, err := mime.ParseMediaType(header.Get("Content-Disposition"))
+	if err == nil && (kind == "attachment" || kind == "inline") {
 		message.Attachments = append(message.Attachments, mail.Attachment{
 			Filename: dispositionParameters["filename"], ContentType: contentType, Content: content,
+			ContentID: strings.TrimSuffix(strings.TrimPrefix(header.Get("Content-ID"), "<"), ">"),
 		})
 		return nil
 	}
@@ -124,7 +128,7 @@ func readMultipart(message *mail.Message, reader *multipart.Reader) error {
 			return fmt.Errorf("mailtest: read a part: %w", err)
 		}
 		header := part.Header
-		if err := readEntity(message, header.Get("Content-Type"), header.Get("Content-Transfer-Encoding"), header.Get("Content-Disposition"), part); err != nil {
+		if err := readEntity(message, header, part); err != nil {
 			return err
 		}
 	}

@@ -34,7 +34,10 @@ func TestSendPostsEveryField(t *testing.T) {
 	message := &mail.Message{
 		From: "Tasks <noreply@example.com>", To: []string{"ada@example.com"}, ReplyTo: "help@example.com",
 		Subject: "Hi", HTML: "<p>Hi</p>", Text: "Hi\n", Headers: map[string]string{"X-Entity-Ref-ID": "42"},
-		Attachments:    []mail.Attachment{{Filename: "a.txt", ContentType: "text/plain", Content: []byte("hello")}},
+		Attachments: []mail.Attachment{
+			{Filename: "a.txt", ContentType: "text/plain", Content: []byte("hello")},
+			{Filename: "logo.png", ContentType: "image/png", Content: []byte("PNG"), ContentID: "logo"},
+		},
 		IdempotencyKey: "job-1",
 	}
 
